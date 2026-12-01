@@ -657,14 +657,15 @@ def _csv_escape(val):
     return s
 
 
-def _write_xlsx(path, rows, header):
-    """Write rows to an XLSX file at `path`. Uses openpyxl's write_only mode
-    for memory efficiency (some reports have >100k rows)."""
+def _write_xlsx(path, rows, header_rows):
+    """Write rows to an XLSX file at `path`. header_rows is a list of header
+    row lists (supports multiple header rows for wide-format sheets)."""
     import openpyxl
     from openpyxl.utils.exceptions import IllegalCharacterError
     wb = openpyxl.Workbook(write_only=True)
     ws = wb.create_sheet(title="data")
-    ws.append(header)
+    for h in header_rows:
+        ws.append(h)
     for row in rows:
         try:
             ws.append(list(row))
@@ -704,21 +705,26 @@ def write_csvs_and_catalog():
         csv_abs = os.path.join(JSON_DIR, csv_rel)
         os.makedirs(os.path.dirname(csv_abs), exist_ok=True)
 
-        rows = []
+        # Collect series with their data for wide-format output.
+        # Format: one row per date, one column per series (series_id as header).
+        # First XLSX row shows the human-readable name above the id for Excel users.
+        xlsx_rel = rel[:-5] + ".xlsx"
+        kept = []  # list of (sid, sname, {date: value}, first_date, last_date, n)
+        all_dates = set()
         for s in series_list:
             sid = s.get("id") or s.get("name")
             sname = s.get("name") or sid
             if not sid:
                 continue
-            points = [p for p in s.get("data", []) if p.get("value") is not None]
-            if not points:
+            value_by_date = {p["date"]: p["value"]
+                             for p in s.get("data", []) if p.get("value") is not None}
+            if not value_by_date:
                 continue
-            for p in points:
-                rows.append((sid, sname, p["date"], p["value"]))
+            kept.append((sid, sname, value_by_date))
+            all_dates.update(value_by_date.keys())
 
             # Catalog entry per series
-            dates = [p["date"] for p in points]
-            xlsx_rel = rel[:-5] + ".xlsx"
+            dates_sorted = sorted(value_by_date.keys())
             catalog_entries.append({
                 "id": sid,
                 "name": sname,
@@ -727,26 +733,40 @@ def write_csvs_and_catalog():
                 "unit": metadata.get("unit", ""),
                 "frequency": metadata.get("frequency", ""),
                 "source": metadata.get("source", ""),
-                "first_date": dates[0] if dates else "",
-                "last_date": dates[-1] if dates else "",
-                "n_points": len(dates),
+                "first_date": dates_sorted[0],
+                "last_date": dates_sorted[-1],
+                "n_points": len(dates_sorted),
                 "json_url": f"data/{rel}#id={sid}",
                 "csv_url": f"data/{csv_rel}",
                 "xlsx_url": f"data/{xlsx_rel}",
             })
 
-        # Sort rows by (series_id, date) for a predictable download
-        rows.sort(key=lambda r: (r[0], r[2]))
-        with open(csv_abs, "w", newline="") as f:
-            f.write("series_id,series_name,date,value\n")
-            for sid, sname, d, v in rows:
-                f.write(f"{_csv_escape(sid)},{_csv_escape(sname)},{_csv_escape(d)},{_csv_escape(v)}\n")
+        if not kept:
+            continue
 
-        xlsx_abs = os.path.join(JSON_DIR, rel[:-5] + ".xlsx")
-        _write_xlsx(xlsx_abs, rows, ["series_id", "series_name", "date", "value"])
+        # Stable column order by series id so re-runs produce diffable files.
+        kept.sort(key=lambda t: t[0])
+        sorted_dates = sorted(all_dates)
+
+        # Write wide CSV
+        with open(csv_abs, "w", newline="") as f:
+            headers = ["date"] + [sid for sid, _, _ in kept]
+            f.write(",".join(_csv_escape(h) for h in headers) + "\n")
+            for d in sorted_dates:
+                row = [d] + [("" if (v := kvm.get(d)) is None else v) for _, _, kvm in kept]
+                f.write(",".join(_csv_escape(v) for v in row) + "\n")
+
+        # Write wide XLSX with a friendly name row above the id row
+        xlsx_abs = os.path.join(JSON_DIR, xlsx_rel)
+        name_row = [""] + [sname for _, sname, _ in kept]
+        id_row   = ["date"] + [sid for sid, _, _ in kept]
+        data_rows = []
+        for d in sorted_dates:
+            data_rows.append([d] + [kvm.get(d) for _, _, kvm in kept])
+        _write_xlsx(xlsx_abs, data_rows, [name_row, id_row])
 
         csv_count += 1
-        row_count += len(rows)
+        row_count += len(sorted_dates) * len(kept)
 
     print(f"  Wrote {csv_count} CSV files ({row_count:,} total rows)")
 
@@ -778,7 +798,9 @@ def write_csvs_and_catalog():
 
     # Catalog XLSX
     cat_xlsx = os.path.join(JSON_DIR, "catalog.xlsx")
-    _write_xlsx(cat_xlsx, [[row.get(c, "") for c in cols] for row in catalog_entries], cols)
+    _write_xlsx(cat_xlsx,
+                [[row.get(c, "") for c in cols] for row in catalog_entries],
+                [cols])
     print(f"  Wrote catalog.xlsx")
 
 

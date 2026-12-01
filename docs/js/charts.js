@@ -165,14 +165,19 @@ window.NewCoCharts = {
       card.innerHTML =
         '<div class="chart-title">' +
           '<span class="chart-title-text">' + this.escapeHtml(series.name) + '</span>' +
-          '<button type="button" class="chart-csv-btn" title="Download CSV" aria-label="Download CSV">CSV</button>' +
+          '<button type="button" class="chart-csv-btn" data-fmt="csv" title="Download this series as CSV">CSV</button>' +
+          '<button type="button" class="chart-csv-btn" data-fmt="xlsx" title="Download this series as Excel">XLSX</button>' +
         '</div>' +
         '<div class="chart-container" id="chart-' + i + '">' +
         '<div class="chart-loading">Loading...</div>' +
         '</div>';
-      card.querySelector('.chart-csv-btn').addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        this.downloadSeriesCSV(series);
+      card.querySelectorAll('.chart-csv-btn').forEach(btn => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const fmt = btn.dataset.fmt;
+          if (fmt === 'xlsx') this.downloadSeriesXLSX(series);
+          else this.downloadSeriesCSV(series);
+        });
       });
       grid.appendChild(card);
       this.chartElements.push(card);
@@ -788,20 +793,61 @@ window.NewCoCharts = {
   },
 
   downloadSeriesCSV(series) {
-    const rows = ['series_id,series_name,date,value'];
+    const rows = ['date,value'];
     const esc = (v) => {
       const s = v == null ? '' : String(v);
       return /[,"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     (series.data || []).forEach(p => {
       if (p.value == null) return;
-      rows.push([esc(series.id), esc(series.name), esc(p.date), esc(p.value)].join(','));
+      rows.push(esc(p.date) + ',' + esc(p.value));
     });
-    const blob = new Blob([rows.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const safeId = (series.id || 'series').replace(/[^A-Za-z0-9_.-]/g, '_');
+    const blob = new Blob(
+      ['# series_id: ' + (series.id || '') + '\n# series_name: ' + (series.name || '') + '\n' + rows.join('\n') + '\n'],
+      { type: 'text/csv;charset=utf-8' });
+    this._triggerDownload(blob, safeId + '.csv');
+  },
+
+  async downloadSeriesXLSX(series) {
+    await this._ensureSheetJS();
+    const points = (series.data || []).filter(p => p.value != null);
+    const rows = [['date', 'value']].concat(points.map(p => [p.date, p.value]));
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    // Title row above the data so Excel users see the series name at the top.
+    XLSX.utils.sheet_add_aoa(ws, [[series.name || series.id], ['series_id: ' + (series.id || '')]], { origin: -1 });
+    // Actually we need the title BEFORE the data — rebuild properly:
+    const titled = [[series.name || series.id, ''], ['series_id: ' + (series.id || ''), ''], ['date', 'value']]
+      .concat(points.map(p => [p.date, p.value]));
+    const ws2 = XLSX.utils.aoa_to_sheet(titled);
+    ws2['!cols'] = [{ wch: 14 }, { wch: 14 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws2, 'data');
+    const safeId = (series.id || 'series').replace(/[^A-Za-z0-9_.-]/g, '_');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    this._triggerDownload(
+      new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      safeId + '.xlsx');
+  },
+
+  _ensureSheetJS() {
+    if (window.XLSX) return Promise.resolve();
+    if (this._sheetJsPromise) return this._sheetJsPromise;
+    this._sheetJsPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('Failed to load SheetJS'));
+      document.head.appendChild(s);
+    });
+    return this._sheetJsPromise;
+  },
+
+  _triggerDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = (series.id || 'series').replace(/[^A-Za-z0-9_.-]/g, '_') + '.csv';
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
