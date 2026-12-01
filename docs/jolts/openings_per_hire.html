@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JOLTS Openings per Hire - NDMacroCharts</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+</head>
+<body>
+  <nav id="main-nav"></nav>
+  <main>
+    <header class="page-header">
+      <h1>JOLTS — Openings per Hire</h1>
+      <p class="page-subtitle">Ratio of job openings to hires by industry (JOLTS Table A). A value above 1.0 means employers posted more openings than they filled that month; sustained increases signal a tightening labor market.</p>
+      <div class="controls" id="chart-controls"></div>
+    </header>
+    <div class="chart-grid" id="chart-grid"></div>
+  </main>
+  <script src="../js/nav.js?v=9"></script>
+  <script src="../js/controls.js?v=3"></script>
+  <script src="../js/lazyload.js?v=3"></script>
+  <script src="../js/charts.js?v=9"></script>
+  <script>
+    NewCoCharts.init({
+      dataUrl: '../data/jolts/jolts_opens_per_hire.json',
+      defaultMode: 'raw',
+      defaultHorizon: 60,
+      chartType: 'line',
+      filterType: 'suffix',
+      filters: [
+        { key: '_OHR',     label: 'Raw' },
+        { key: '_OHR_3M',  label: '3-Month Avg' },
+        { key: '_OHR_6M',  label: '6-Month Avg' },
+        { key: '_OHR_12M', label: '12-Month Avg' }
+      ],
+      modes: [
+        { key: 'raw', label: 'Raw Data' },
+        { key: 'yoy', label: 'YoY % Change' }
+      ]
+    });
+  </script>
+</body>
+</html>

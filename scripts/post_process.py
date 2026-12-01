@@ -216,6 +216,96 @@ def process_qss():
     print(f"  qss_health.json: {len(health_series)} series (rev + exp + profit for NAICS 62)")
 
 
+def process_jolts_opens_per_hire():
+    """Compute Openings/Hires ratio by industry (JOLTS Table A) with 3/6/12-mo
+    trailing averages. Output: data/json/jolts/jolts_opens_per_hire.json"""
+    print("Processing JOLTS Openings/Hires ratios...")
+    data = load_json("jolts/jolts.json")
+    if not data:
+        return
+
+    # Table A industries (national-level, not regional).
+    # Keys are JOLTS industry codes; values are display labels.
+    TABLE_A = {
+        "TOTAL":  "Total Nonfarm",
+        "1000":   "Total Private",
+        "2300":   "Construction",
+        "3000":   "Manufacturing",
+        "3200":   "  Durable Goods",
+        "3400":   "  Nondurable Goods",
+        "4000":   "Trade, Transportation & Utilities",
+        "4400":   "  Retail Trade",
+        "540099": "Professional & Business Services",
+        "6000":   "Education & Health Services",
+        "6200":   "  Health Care & Social Assistance",
+        "7000":   "Leisure & Hospitality",
+        "7100":   "  Arts, Entertainment & Recreation",
+        "7200":   "  Accommodation & Food Services",
+        "9000":   "Government",
+        "9200":   "  State & Local",
+    }
+
+    by_id = {s["id"]: s for s in data["series"]}
+
+    def _rolling_mean(points, window):
+        """Trailing mean over `window` points. Emits a value only when the
+        window is fully populated with non-null values."""
+        out = []
+        for i in range(window - 1, len(points)):
+            w = points[i - window + 1:i + 1]
+            vals = [p["value"] for p in w if p.get("value") is not None]
+            if len(vals) == window:
+                out.append({"date": points[i]["date"], "value": sum(vals) / window})
+        return out
+
+    series_out = []
+    for i, (code, label) in enumerate(TABLE_A.items()):
+        jol = by_id.get(f"JOLTS_{code}_JOL")
+        hil = by_id.get(f"JOLTS_{code}_HIL")
+        if not jol or not hil:
+            print(f"  Skipping {code} ({label}) — missing JOL or HIL")
+            continue
+        hil_map = {p["date"]: p["value"] for p in hil["data"] if p.get("value") is not None}
+        ratio_points = []
+        for p in jol["data"]:
+            d = p["date"]
+            jo = p.get("value")
+            hi = hil_map.get(d)
+            if jo is None or hi is None or hi == 0:
+                continue
+            ratio_points.append({"date": d, "value": jo / hi})
+        if not ratio_points:
+            continue
+
+        base_order = i * 4
+        series_out.append({
+            "id": f"JOLTS_{code}_OHR",
+            "name": label,
+            "display_order": base_order,
+            "data": ratio_points,
+        })
+        for suffix, window in [("3M", 3), ("6M", 6), ("12M", 12)]:
+            smoothed = _rolling_mean(ratio_points, window)
+            if smoothed:
+                series_out.append({
+                    "id": f"JOLTS_{code}_OHR_{suffix}",
+                    "name": label,
+                    "display_order": base_order + window // 3,
+                    "data": smoothed,
+                })
+
+    out = {
+        "metadata": {
+            **data["metadata"],
+            "title": "JOLTS Openings per Hire (by industry)",
+            "unit": "Ratio (openings per hire)",
+        },
+        "series": series_out,
+    }
+    save_json(out, "jolts/jolts_opens_per_hire.json")
+    print(f"  jolts_opens_per_hire.json: {len(series_out)} series across {len(TABLE_A)} industries")
+
+
 def process_wholesale():
     """Split wholesale.json into sales, inventory, and ratio files."""
     print("Splitting wholesale data into sales/inventory/ratio...")
@@ -525,6 +615,7 @@ def run():
     print("Post-processing derived data...")
     print("=" * 40)
     process_qss()
+    process_jolts_opens_per_hire()
     process_wholesale()
     process_ces_pbs()
     process_ces_split()
