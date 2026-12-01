@@ -657,12 +657,28 @@ def _csv_escape(val):
     return s
 
 
+def _write_xlsx(path, rows, header):
+    """Write rows to an XLSX file at `path`. Uses openpyxl's write_only mode
+    for memory efficiency (some reports have >100k rows)."""
+    import openpyxl
+    from openpyxl.utils.exceptions import IllegalCharacterError
+    wb = openpyxl.Workbook(write_only=True)
+    ws = wb.create_sheet(title="data")
+    ws.append(header)
+    for row in rows:
+        try:
+            ws.append(list(row))
+        except IllegalCharacterError:
+            ws.append([("" if v is None else str(v)) for v in row])
+    wb.save(path)
+
+
 def write_csvs_and_catalog():
     """For every time-series JSON file under data/json, write a long-format
-    CSV next to it (series_id, series_name, date, value). Also build a
-    machine-readable catalog listing every series across the site.
+    CSV and XLSX next to it (series_id, series_name, date, value). Also
+    build a machine-readable catalog listing every series across the site.
     """
-    print("Writing stable CSV mirrors + catalog...")
+    print("Writing stable CSV + XLSX mirrors + catalog...")
     catalog_entries = []
     csv_count = 0
     row_count = 0
@@ -702,6 +718,7 @@ def write_csvs_and_catalog():
 
             # Catalog entry per series
             dates = [p["date"] for p in points]
+            xlsx_rel = rel[:-5] + ".xlsx"
             catalog_entries.append({
                 "id": sid,
                 "name": sname,
@@ -715,6 +732,7 @@ def write_csvs_and_catalog():
                 "n_points": len(dates),
                 "json_url": f"data/{rel}#id={sid}",
                 "csv_url": f"data/{csv_rel}",
+                "xlsx_url": f"data/{xlsx_rel}",
             })
 
         # Sort rows by (series_id, date) for a predictable download
@@ -723,6 +741,10 @@ def write_csvs_and_catalog():
             f.write("series_id,series_name,date,value\n")
             for sid, sname, d, v in rows:
                 f.write(f"{_csv_escape(sid)},{_csv_escape(sname)},{_csv_escape(d)},{_csv_escape(v)}\n")
+
+        xlsx_abs = os.path.join(JSON_DIR, rel[:-5] + ".xlsx")
+        _write_xlsx(xlsx_abs, rows, ["series_id", "series_name", "date", "value"])
+
         csv_count += 1
         row_count += len(rows)
 
@@ -746,12 +768,18 @@ def write_csvs_and_catalog():
     # Catalog CSV
     cat_csv = os.path.join(JSON_DIR, "catalog.csv")
     cols = ["id", "name", "section", "report", "unit", "frequency",
-            "source", "first_date", "last_date", "n_points", "json_url", "csv_url"]
+            "source", "first_date", "last_date", "n_points",
+            "json_url", "csv_url", "xlsx_url"]
     with open(cat_csv, "w", newline="") as f:
         f.write(",".join(cols) + "\n")
         for row in catalog_entries:
             f.write(",".join(_csv_escape(row.get(c, "")) for c in cols) + "\n")
     print(f"  Wrote catalog.csv")
+
+    # Catalog XLSX
+    cat_xlsx = os.path.join(JSON_DIR, "catalog.xlsx")
+    _write_xlsx(cat_xlsx, [[row.get(c, "") for c in cols] for row in catalog_entries], cols)
+    print(f"  Wrote catalog.xlsx")
 
 
 def run():

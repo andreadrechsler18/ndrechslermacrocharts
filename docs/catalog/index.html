@@ -33,10 +33,11 @@
     <header class="page-header">
       <h1>Data Catalog &amp; Downloads</h1>
       <p class="catalog-intro">
-        Every series on this site has a stable CSV at a predictable URL. Grab one report, grab them all, or filter the catalog below to build your own list.
+        Every series on this site has a stable CSV and XLSX at a predictable URL. Grab one report, grab them all, or filter the catalog below to build your own list. Example: <code>https://ndmacrocharts.com/data/jolts/jolts.csv</code>
       </p>
       <div class="catalog-downloads">
         <a href="../data/catalog.csv" download>Catalog as CSV</a>
+        <a href="../data/catalog.xlsx" download>Catalog as XLSX</a>
         <a href="../data/catalog.json" download>Catalog as JSON</a>
       </div>
       <p class="catalog-intro" style="margin-top: 1rem;">Example use with pandas:</p>
@@ -69,7 +70,7 @@ cat = pd.read_csv("https://ndmacrocharts.com/data/catalog.csv")</div>
           <th data-sort="first_date">First</th>
           <th data-sort="last_date">Last</th>
           <th data-sort="n_points">N</th>
-          <th>CSV</th>
+          <th>Download</th>
         </tr>
       </thead>
       <tbody id="catalog-tbody"></tbody>
@@ -123,7 +124,11 @@ cat = pd.read_csv("https://ndmacrocharts.com/data/catalog.csv")</div>
             <td>${escapeHtml(r.first_date)}</td>
             <td>${escapeHtml(r.last_date)}</td>
             <td>${r.n_points}</td>
-            <td><a class="csv-link" href="../${escapeHtml(r.csv_url)}" download>download</a></td>
+            <td>
+              <a class="csv-link" href="../${escapeHtml(r.csv_url)}" download>CSV</a>
+              &nbsp;&middot;&nbsp;
+              <a class="csv-link" href="../${escapeHtml(r.xlsx_url || r.csv_url.replace(/\.csv$/, '.xlsx'))}" download>XLSX</a>
+            </td>
           </tr>`).join('');
         countSpan.textContent = `Showing ${display.length} of ${rows.length} matching series (${all.length} total)`;
       }

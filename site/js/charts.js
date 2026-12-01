@@ -44,6 +44,10 @@ window.NewCoCharts = {
       return;
     }
 
+    // Report-level download links: expose the stable URLs as plain
+    // hyperlinks right under the page header. Derived from dataUrl.
+    this.injectDownloadLinks(options.dataUrl);
+
     // Shift quarterly dates from start-of-quarter to end-of-quarter (e.g.
     // 2025-10-01 → 2025-12-01) so axis labels read as the closing month of
     // the quarter the value covers.
@@ -755,6 +759,32 @@ window.NewCoCharts = {
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
+  },
+
+  injectDownloadLinks(dataUrl) {
+    // Derive JSON / CSV / XLSX URLs from the dataUrl (e.g.
+    // ../data/jolts/jolts.json -> ../data/jolts/jolts.csv and .xlsx).
+    if (!dataUrl || !dataUrl.endsWith('.json')) return;
+    const base = dataUrl.slice(0, -5);
+    const jsonUrl = dataUrl;
+    const csvUrl  = base + '.csv';
+    const xlsxUrl = base + '.xlsx';
+    // Find the page header and append a small download row if not already present.
+    const header = document.querySelector('.page-header');
+    if (!header || header.querySelector('.report-downloads')) return;
+    const row = document.createElement('div');
+    row.className = 'report-downloads';
+    row.innerHTML =
+      '<span class="report-downloads-label">Download full report:</span> ' +
+      '<a href="' + csvUrl  + '" download>CSV</a> ' +
+      '<span class="report-downloads-sep">&middot;</span> ' +
+      '<a href="' + xlsxUrl + '" download>Excel</a> ' +
+      '<span class="report-downloads-sep">&middot;</span> ' +
+      '<a href="' + jsonUrl + '" download>JSON</a>';
+    // Insert before the controls so it sits right under the <h1>/subtitle.
+    const controls = header.querySelector('.controls');
+    if (controls) header.insertBefore(row, controls);
+    else header.appendChild(row);
   },
 
   downloadSeriesCSV(series) {

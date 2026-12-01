@@ -294,6 +294,24 @@ main {
 .chart-card:hover .chart-csv-btn { opacity: 1; }
 .chart-csv-btn:hover { background: var(--color-border-light); }
 
+.report-downloads {
+  font-size: 0.85rem;
+  margin: 0.4rem 0 0.6rem 0;
+  color: var(--color-text-muted, #666);
+}
+.report-downloads-label { margin-right: 0.35rem; }
+.report-downloads a {
+  color: #0366d6;
+  text-decoration: none;
+  font-weight: 500;
+}
+.report-downloads a:hover { text-decoration: underline; }
+.report-downloads-sep { color: #ccc; margin: 0 0.1rem; }
+@media (prefers-color-scheme: dark) {
+  .report-downloads a { color: #58a6ff; }
+  .report-downloads-sep { color: #444; }
+}
+
 .chart-container {
   width: 100%;
   height: 230px;
