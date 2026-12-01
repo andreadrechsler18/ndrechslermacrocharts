@@ -307,6 +307,22 @@ main {
 }
 .report-downloads a:hover { text-decoration: underline; }
 .report-downloads-sep { color: #ccc; margin: 0 0.1rem; }
+.report-downloads-urls {
+  font-size: 0.72rem;
+  color: var(--color-text-muted, #666);
+  margin-top: 0.35rem;
+  line-height: 1.45;
+}
+.report-downloads-urls code {
+  font-family: Menlo, Consolas, monospace;
+  background: var(--color-surface-alt, #f6f8fa);
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  font-size: 0.95em;
+}
+@media (prefers-color-scheme: dark) {
+  .report-downloads-urls code { background: #1e1e1e; color: #ddd; }
+}
 @media (prefers-color-scheme: dark) {
   .report-downloads a { color: #58a6ff; }
   .report-downloads-sep { color: #444; }
