@@ -610,6 +610,150 @@ def build_search():
     build_search_index.run()
 
 
+# Datasets whose JSON is not time-series data and should not get a CSV/catalog
+# entry. release_calendar and trends_meta are config/metadata, not series.
+CSV_EXCLUDE = {
+    "calendar/release_calendar.json",
+    "google_trends/trends_meta.json",
+    "search_index.json",
+}
+
+# Human-readable section titles per subdirectory under data/json.
+SECTION_TITLES = {
+    "analysis":              "Analysis",
+    "ces":                   "Current Employment Statistics (CES)",
+    "construction":          "Construction Spending",
+    "fed_surveys":           "Federal Reserve Regional Surveys",
+    "google_trends":         "Google Trends",
+    "industrial_production": "Industrial Production",
+    "jolts":                 "JOLTS - Job Openings & Labor Turnover",
+    "m3":                    "M3 - Manufacturers' Shipments, Inventories & Orders",
+    "nipa":                  "NIPA Tables",
+    "ppi":                   "Producer Price Index",
+    "qss":                   "Quarterly Services Survey",
+    "unemployment":          "Unemployment by Industry",
+    "wholesale":             "Monthly Wholesale Trade",
+}
+
+
+def _iter_data_files():
+    """Yield (relative_path, absolute_path) for every data-bearing JSON file."""
+    import glob
+    for abs_path in sorted(glob.glob(os.path.join(JSON_DIR, "**", "*.json"), recursive=True)):
+        rel = os.path.relpath(abs_path, JSON_DIR).replace("\\", "/")
+        if rel in CSV_EXCLUDE:
+            continue
+        # Skip the catalog files themselves to avoid feedback loops.
+        if rel.startswith("catalog") or rel == "search_index.json":
+            continue
+        yield rel, abs_path
+
+
+def _csv_escape(val):
+    """RFC-4180 CSV escaping."""
+    s = "" if val is None else str(val)
+    if any(c in s for c in (",", '"', "\n", "\r")):
+        return '"' + s.replace('"', '""') + '"'
+    return s
+
+
+def write_csvs_and_catalog():
+    """For every time-series JSON file under data/json, write a long-format
+    CSV next to it (series_id, series_name, date, value). Also build a
+    machine-readable catalog listing every series across the site.
+    """
+    print("Writing stable CSV mirrors + catalog...")
+    catalog_entries = []
+    csv_count = 0
+    row_count = 0
+
+    for rel, abs_path in _iter_data_files():
+        try:
+            with open(abs_path) as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"  Skipping {rel}: {e}")
+            continue
+        if not isinstance(data, dict):
+            continue
+        series_list = data.get("series")
+        if not isinstance(series_list, list) or not series_list:
+            continue
+
+        metadata = data.get("metadata", {}) or {}
+        section = rel.split("/", 1)[0] if "/" in rel else ""
+        section_title = SECTION_TITLES.get(section, section)
+
+        csv_rel = rel[:-5] + ".csv"  # .json -> .csv
+        csv_abs = os.path.join(JSON_DIR, csv_rel)
+        os.makedirs(os.path.dirname(csv_abs), exist_ok=True)
+
+        rows = []
+        for s in series_list:
+            sid = s.get("id") or s.get("name")
+            sname = s.get("name") or sid
+            if not sid:
+                continue
+            points = [p for p in s.get("data", []) if p.get("value") is not None]
+            if not points:
+                continue
+            for p in points:
+                rows.append((sid, sname, p["date"], p["value"]))
+
+            # Catalog entry per series
+            dates = [p["date"] for p in points]
+            catalog_entries.append({
+                "id": sid,
+                "name": sname,
+                "section": section_title,
+                "report": rel,
+                "unit": metadata.get("unit", ""),
+                "frequency": metadata.get("frequency", ""),
+                "source": metadata.get("source", ""),
+                "first_date": dates[0] if dates else "",
+                "last_date": dates[-1] if dates else "",
+                "n_points": len(dates),
+                "json_url": f"data/{rel}#id={sid}",
+                "csv_url": f"data/{csv_rel}",
+            })
+
+        # Sort rows by (series_id, date) for a predictable download
+        rows.sort(key=lambda r: (r[0], r[2]))
+        with open(csv_abs, "w", newline="") as f:
+            f.write("series_id,series_name,date,value\n")
+            for sid, sname, d, v in rows:
+                f.write(f"{_csv_escape(sid)},{_csv_escape(sname)},{_csv_escape(d)},{_csv_escape(v)}\n")
+        csv_count += 1
+        row_count += len(rows)
+
+    print(f"  Wrote {csv_count} CSV files ({row_count:,} total rows)")
+
+    # Catalog JSON
+    catalog = {
+        "metadata": {
+            "title": "NDMacroCharts Series Catalog",
+            "description": "Machine-readable index of every time series on the site",
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "n_series": len(catalog_entries),
+        },
+        "series": catalog_entries,
+    }
+    cat_json = os.path.join(JSON_DIR, "catalog.json")
+    with open(cat_json, "w") as f:
+        json.dump(catalog, f, separators=(",", ":"))
+    print(f"  Wrote catalog.json ({len(catalog_entries):,} series)")
+
+    # Catalog CSV
+    cat_csv = os.path.join(JSON_DIR, "catalog.csv")
+    cols = ["id", "name", "section", "report", "unit", "frequency",
+            "source", "first_date", "last_date", "n_points", "json_url", "csv_url"]
+    with open(cat_csv, "w", newline="") as f:
+        f.write(",".join(cols) + "\n")
+        for row in catalog_entries:
+            f.write(",".join(_csv_escape(row.get(c, "")) for c in cols) + "\n")
+    print(f"  Wrote catalog.csv")
+
+
 def run():
     print("=" * 40)
     print("Post-processing derived data...")
@@ -621,6 +765,7 @@ def run():
     process_ces_split()
     process_analysis()
     copy_calendar()
+    write_csvs_and_catalog()
     build_search()
     print("Post-processing complete.")
 

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Data Catalog & Downloads - NDMacroCharts</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .catalog-intro { margin-bottom: 1rem; }
+    .catalog-intro code { background: #f0f0f0; padding: 0.1rem 0.3rem; border-radius: 3px; font-size: 0.9em; }
+    .catalog-intro .examples { font-family: Menlo, Consolas, monospace; background: #f6f8fa; border: 1px solid #ddd; border-radius: 4px; padding: 0.75rem; margin-top: 0.75rem; white-space: pre-wrap; overflow-x: auto; }
+    .catalog-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1rem; }
+    #catalog-filter { flex: 1 1 320px; padding: 0.5rem 0.75rem; border: 1px solid #bbb; border-radius: 4px; font-size: 0.95rem; }
+    #catalog-section { padding: 0.5rem 0.75rem; border: 1px solid #bbb; border-radius: 4px; font-size: 0.95rem; }
+    #catalog-count { color: #666; font-size: 0.9em; }
+    .catalog-downloads a { display: inline-block; background: #0366d6; color: #fff; padding: 0.4rem 0.8rem; border-radius: 4px; text-decoration: none; margin-right: 0.5rem; font-size: 0.9em; }
+    .catalog-downloads a:hover { background: #0256ba; }
+    #catalog-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 1rem; }
+    #catalog-table th { background: #f6f8fa; text-align: left; padding: 0.5rem; border-bottom: 2px solid #ddd; position: sticky; top: 0; cursor: pointer; user-select: none; }
+    #catalog-table th:hover { background: #e9edf2; }
+    #catalog-table td { padding: 0.4rem 0.5rem; border-bottom: 1px solid #eee; vertical-align: top; }
+    #catalog-table td code { font-size: 0.85em; background: #f6f8fa; padding: 0.05rem 0.25rem; border-radius: 3px; }
+    #catalog-table .csv-link { color: #0366d6; text-decoration: none; font-weight: 500; }
+    #catalog-table .csv-link:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      .catalog-intro code, .catalog-intro .examples, #catalog-table th, #catalog-table td code { background: #1e1e1e; color: #ddd; border-color: #333; }
+    }
+  </style>
+</head>
+<body>
+  <nav id="main-nav"></nav>
+  <main>
+    <header class="page-header">
+      <h1>Data Catalog &amp; Downloads</h1>
+      <p class="catalog-intro">
+        Every series on this site has a stable CSV at a predictable URL. Grab one report, grab them all, or filter the catalog below to build your own list.
+      </p>
+      <div class="catalog-downloads">
+        <a href="../data/catalog.csv" download>Catalog as CSV</a>
+        <a href="../data/catalog.json" download>Catalog as JSON</a>
+      </div>
+      <p class="catalog-intro" style="margin-top: 1rem;">Example use with pandas:</p>
+      <div class="catalog-intro examples">import pandas as pd
+
+# Grab one report
+df = pd.read_csv("https://ndmacrocharts.com/data/jolts/jolts.csv")
+
+# Pick one series
+openings = df[df.series_id == "JOLTS_TOTAL_JOL"]
+
+# Load the full catalog to discover what's available
+cat = pd.read_csv("https://ndmacrocharts.com/data/catalog.csv")</div>
+    </header>
+    <div class="catalog-controls">
+      <input type="text" id="catalog-filter" placeholder="Filter by name, id, source...">
+      <select id="catalog-section">
+        <option value="">All sections</option>
+      </select>
+      <span id="catalog-count"></span>
+    </div>
+    <table id="catalog-table">
+      <thead>
+        <tr>
+          <th data-sort="section">Section</th>
+          <th data-sort="name">Series</th>
+          <th data-sort="id">ID</th>
+          <th data-sort="frequency">Freq</th>
+          <th data-sort="unit">Unit</th>
+          <th data-sort="first_date">First</th>
+          <th data-sort="last_date">Last</th>
+          <th data-sort="n_points">N</th>
+          <th>CSV</th>
+        </tr>
+      </thead>
+      <tbody id="catalog-tbody"></tbody>
+    </table>
+  </main>
+  <script src="../js/nav.js?v=11"></script>
+  <script>
+    (async function() {
+      const CATALOG_URL = '../data/catalog.json';
+      const res = await fetch(CATALOG_URL);
+      const data = await res.json();
+      const all = data.series || [];
+      let sortKey = 'section';
+      let sortDir = 1;
+      const filterInput = document.getElementById('catalog-filter');
+      const sectionSelect = document.getElementById('catalog-section');
+      const tbody = document.getElementById('catalog-tbody');
+      const countSpan = document.getElementById('catalog-count');
+
+      // Populate section dropdown
+      const sections = [...new Set(all.map(r => r.section))].filter(Boolean).sort();
+      sections.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        sectionSelect.appendChild(opt);
+      });
+
+      function render() {
+        const q = filterInput.value.trim().toLowerCase();
+        const sec = sectionSelect.value;
+        let rows = all.filter(r => {
+          if (sec && r.section !== sec) return false;
+          if (!q) return true;
+          return (r.id + ' ' + r.name + ' ' + r.source + ' ' + r.report).toLowerCase().includes(q);
+        });
+        rows.sort((a, b) => {
+          const av = a[sortKey], bv = b[sortKey];
+          if (typeof av === 'number' && typeof bv === 'number') return sortDir * (av - bv);
+          return sortDir * String(av).localeCompare(String(bv));
+        });
+        // Show up to 500 rows for responsiveness; count still reflects full match
+        const display = rows.slice(0, 500);
+        tbody.innerHTML = display.map(r => `
+          <tr>
+            <td>${escapeHtml(r.section)}</td>
+            <td>${escapeHtml(r.name)}</td>
+            <td><code>${escapeHtml(r.id)}</code></td>
+            <td>${escapeHtml(r.frequency)}</td>
+            <td>${escapeHtml(r.unit)}</td>
+            <td>${escapeHtml(r.first_date)}</td>
+            <td>${escapeHtml(r.last_date)}</td>
+            <td>${r.n_points}</td>
+            <td><a class="csv-link" href="../${escapeHtml(r.csv_url)}" download>download</a></td>
+          </tr>`).join('');
+        countSpan.textContent = `Showing ${display.length} of ${rows.length} matching series (${all.length} total)`;
+      }
+
+      function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+          ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      }
+
+      filterInput.addEventListener('input', render);
+      sectionSelect.addEventListener('change', render);
+      document.querySelectorAll('#catalog-table th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+          const key = th.dataset.sort;
+          if (sortKey === key) sortDir = -sortDir;
+          else { sortKey = key; sortDir = 1; }
+          render();
+        });
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

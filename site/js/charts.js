@@ -159,10 +159,17 @@ window.NewCoCharts = {
       card.dataset.seriesIndex = i;
       card.dataset.seriesId = series.id;
       card.innerHTML =
-        '<div class="chart-title">' + this.escapeHtml(series.name) + '</div>' +
+        '<div class="chart-title">' +
+          '<span class="chart-title-text">' + this.escapeHtml(series.name) + '</span>' +
+          '<button type="button" class="chart-csv-btn" title="Download CSV" aria-label="Download CSV">CSV</button>' +
+        '</div>' +
         '<div class="chart-container" id="chart-' + i + '">' +
         '<div class="chart-loading">Loading...</div>' +
         '</div>';
+      card.querySelector('.chart-csv-btn').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.downloadSeriesCSV(series);
+      });
       grid.appendChild(card);
       this.chartElements.push(card);
     });
@@ -748,5 +755,26 @@ window.NewCoCharts = {
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
+  },
+
+  downloadSeriesCSV(series) {
+    const rows = ['series_id,series_name,date,value'];
+    const esc = (v) => {
+      const s = v == null ? '' : String(v);
+      return /[,"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    (series.data || []).forEach(p => {
+      if (p.value == null) return;
+      rows.push([esc(series.id), esc(series.name), esc(p.date), esc(p.value)].join(','));
+    });
+    const blob = new Blob([rows.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (series.id || 'series').replace(/[^A-Za-z0-9_.-]/g, '_') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 };

@@ -3,6 +3,7 @@
 const SITE_MAP = [
   { label: "Home", href: "index.html" },
   { label: "Search", href: "search/index.html" },
+  { label: "Data Catalog & Downloads", href: "catalog/index.html" },
   {
     label: "NIPA Data", children: [
       { label: "1BU - Mfg & Trade Inventories", href: "nipa/1bu.html" },
