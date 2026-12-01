@@ -38,6 +38,7 @@
       <div class="catalog-downloads">
         <a href="../data/catalog.csv" download>Catalog as CSV</a>
         <a href="../data/catalog.xlsx" download>Catalog as XLSX</a>
+        <a href="../data/catalog.txt" download>Catalog as TXT</a>
         <a href="../data/catalog.json" download>Catalog as JSON</a>
       </div>
       <p class="catalog-intro" style="margin-top: 1rem;">Example use with pandas:</p>
@@ -128,6 +129,8 @@ cat = pd.read_csv("https://ndmacrocharts.com/data/catalog.csv")</div>
               <a class="csv-link" href="../${escapeHtml(r.csv_url)}" download>CSV</a>
               &nbsp;&middot;&nbsp;
               <a class="csv-link" href="../${escapeHtml(r.xlsx_url || r.csv_url.replace(/\.csv$/, '.xlsx'))}" download>XLSX</a>
+              &nbsp;&middot;&nbsp;
+              <a class="csv-link" href="../${escapeHtml(r.txt_url || r.csv_url.replace(/\.csv$/, '.txt'))}" download>TXT</a>
             </td>
           </tr>`).join('');
         countSpan.textContent = `Showing ${display.length} of ${rows.length} matching series (${all.length} total)`;

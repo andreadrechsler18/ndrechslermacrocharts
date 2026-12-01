@@ -739,6 +739,7 @@ def write_csvs_and_catalog():
                 "json_url": f"data/{rel}#id={sid}",
                 "csv_url": f"data/{csv_rel}",
                 "xlsx_url": f"data/{xlsx_rel}",
+                "txt_url": f"data/{rel[:-5]}.txt",
             })
 
         if not kept:
@@ -755,6 +756,14 @@ def write_csvs_and_catalog():
             for d in sorted_dates:
                 row = [d] + [("" if (v := kvm.get(d)) is None else v) for _, _, kvm in kept]
                 f.write(",".join(_csv_escape(v) for v in row) + "\n")
+
+        # Also write a .txt copy of the same CSV content. GitHub Pages
+        # serves .csv as text/csv, which some crawler-readers (e.g.
+        # ChatGPT's web tool) reject as "unsupported content type". The
+        # .txt mirror is served as text/plain and gets through.
+        txt_abs = os.path.join(JSON_DIR, rel[:-5] + ".txt")
+        import shutil as _shutil
+        _shutil.copy2(csv_abs, txt_abs)
 
         # Write wide XLSX with a friendly name row above the id row
         xlsx_abs = os.path.join(JSON_DIR, xlsx_rel)
@@ -789,12 +798,17 @@ def write_csvs_and_catalog():
     cat_csv = os.path.join(JSON_DIR, "catalog.csv")
     cols = ["id", "name", "section", "report", "unit", "frequency",
             "source", "first_date", "last_date", "n_points",
-            "json_url", "csv_url", "xlsx_url"]
+            "json_url", "csv_url", "xlsx_url", "txt_url"]
     with open(cat_csv, "w", newline="") as f:
         f.write(",".join(cols) + "\n")
         for row in catalog_entries:
             f.write(",".join(_csv_escape(row.get(c, "")) for c in cols) + "\n")
     print(f"  Wrote catalog.csv")
+
+    # Catalog TXT (text/plain mirror of catalog.csv for crawler-readers)
+    import shutil as _shutil
+    _shutil.copy2(cat_csv, os.path.join(JSON_DIR, "catalog.txt"))
+    print(f"  Wrote catalog.txt")
 
     # Catalog XLSX
     cat_xlsx = os.path.join(JSON_DIR, "catalog.xlsx")
