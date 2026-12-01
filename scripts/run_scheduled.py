@@ -101,6 +101,16 @@ FETCHER_MAP = {
             ("QSS Advance (NSA)", fetch_qss_advance.fetch_qss_advance),
         ],
     },
+    # BLS publishes JOLTS totals at 10:00 AM ET but industry breakdowns
+    # arrive 30-90 minutes later. Catch both: once right at release time,
+    # and a second sweep at 12:05 PM ET to pick up late-arriving industry
+    # series. write_json's no-op guard skips the commit if nothing changed.
+    "jolts_late": {
+        "release_time": (12, 0),
+        "fetchers": [
+            ("JOLTS (late industry data)", fetch_jolts.run),
+        ],
+    },
     "fred_ip": {
         "release_time": (9, 15),
         "fetchers": [
@@ -204,7 +214,17 @@ def get_ready_fetchers(calendar):
     seen_funcs = set()
     skipped = []
 
-    for cal_key, dates in schedules.items():
+    # Build iteration list: calendar entries PLUS any FETCHER_MAP keys
+    # that end in "_late" and should reuse a base key's release-day calendar
+    # (e.g. jolts_late reuses jolts's dates but runs at a later release_time).
+    iteration = dict(schedules)
+    for fm_key in FETCHER_MAP:
+        if fm_key.endswith("_late"):
+            base = fm_key[:-len("_late")]
+            if base in schedules and fm_key not in iteration:
+                iteration[fm_key] = schedules[base]
+
+    for cal_key, dates in iteration.items():
         if today in dates and cal_key in FETCHER_MAP:
             entry = FETCHER_MAP[cal_key]
             rh, rm = entry["release_time"]
