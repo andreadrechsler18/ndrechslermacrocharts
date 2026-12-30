@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 
 import openpyxl
@@ -450,6 +451,24 @@ def parse_value(raw):
 KC_URL_CACHE = os.path.join(os.path.dirname(__file__), "..", "config", "kc_fed_urls.json")
 
 
+def _kc_get(url, attempts=3, timeout=30):
+    """GET from KC Fed using the plain requests identity.
+
+    KC Fed's site leaves requests hanging when a script claims to be a browser
+    (confirmed from GitHub Actions, Dec 2026), so don't set a browser User-Agent.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = requests.get(url, timeout=timeout)
+            resp.raise_for_status()
+            return resp
+        except requests.RequestException as e:
+            if attempt == attempts:
+                raise
+            print(f"    Retry {attempt}/{attempts} after error: {e}")
+            time.sleep(2 * attempt)
+
+
 def _load_kc_cache():
     """Load last-known KC Fed URLs from disk."""
     try:
@@ -468,10 +487,8 @@ def _save_kc_cache(cache):
 def discover_kc_urls():
     """Scrape KC Fed survey landing pages to find current Excel download URLs.
 
-    Falls back to last-known URLs if the landing pages are unreachable
-    (e.g. timeout from GitHub Actions runners).
+    Falls back to last-known URLs if the landing pages are unreachable.
     """
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     cache = _load_kc_cache()
 
     for key in ("kc_mfg", "kc_svc"):
@@ -480,7 +497,7 @@ def discover_kc_urls():
             continue
         print(f"  Discovering {key} download URL...")
         try:
-            resp = retry_request(src["landing"], headers=headers)
+            resp = _kc_get(src["landing"])
             match = re.search(src["link_pattern"], resp.text)
             if match:
                 url = "https://www.kansascityfed.org" + match.group(1)
@@ -488,6 +505,7 @@ def discover_kc_urls():
                 cache[key] = url
                 print(f"    Found: {url}")
                 continue
+            print("    Discovery failed: no matching download link on page")
         except Exception as e:
             print(f"    Discovery failed: {e}")
 
@@ -507,7 +525,8 @@ def download(key):
     if src["url"] is None:
         discover_kc_urls()
     print(f"  Downloading {key}...")
-    resp = retry_request(src["url"])
+    get = _kc_get if src["format"] == "kc_xlsx" else retry_request
+    resp = get(src["url"])
     print(f"    {len(resp.content):,} bytes")
     return resp.content
 
@@ -745,6 +764,34 @@ def _warn_if_stale(series_list, city_prefix, label):
         print(f"  {'=' * 62}\n")
 
 
+def kc_missing_release(series_list, cal_key, today=None):
+    """Return the KC release date whose data we should have but don't, or None.
+
+    Compares the newest KC month with the latest release in the calendar
+    before today (release day itself gets a pass, since files can post late).
+    """
+    today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with open(os.path.join(os.path.dirname(KC_URL_CACHE), "release_calendar.json")) as f:
+        released = [d for d in json.load(f)["schedules"].get(cal_key, []) if d < today]
+    if not released:
+        return None
+    latest = max((p["date"] for s in series_list
+                  if s.get("name", "").startswith("Kansas City")
+                  for p in s.get("data", []) if p.get("value") is not None), default="")
+    return max(released) if latest[:7] < max(released)[:7] else None
+
+
+def _flag_kc_if_behind(mfg_series, svc_series):
+    """Tell the workflow to fail (after committing) if KC missed a release."""
+    for series, cal_key in ((mfg_series, "fed_kc"), (svc_series, "fed_kc_svc")):
+        missed = kc_missing_release(series, cal_key)
+        if missed:
+            print(f"  !!! {cal_key}: data from the {missed} release is missing")
+            if os.environ.get("GITHUB_ENV"):
+                with open(os.environ["GITHUB_ENV"], "a") as f:
+                    f.write("KC_STALE=true\n")
+
+
 def run():
     print("Fetching Federal Reserve regional survey data...")
 
@@ -763,11 +810,10 @@ def run():
             print(f"    ERROR: {e}")
 
     # Freshness check: catch the case where discovery silently fell back to
-    # a stale cached URL. Kansas City is the perennial offender because GH
-    # Actions runners can't reach its landing pages, but the pattern is
-    # generic — flag any city that goes >60 days stale.
+    # a stale cached URL.
     _warn_if_stale(mfg_series, "Kansas City", "KC MFG")
     _warn_if_stale(svc_series, "Kansas City", "KC SVC")
+    _flag_kc_if_behind(mfg_series, svc_series)
 
     # Reassign display_order across all cities
     for i, s in enumerate(mfg_series):

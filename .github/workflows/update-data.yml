@@ -115,14 +115,14 @@ jobs:
       - name: Check for changes
         id: changes
         run: |
-          git diff --quiet docs/data/ && echo "changed=false" >> $GITHUB_OUTPUT || echo "changed=true" >> $GITHUB_OUTPUT
+          git diff --quiet docs/data/ config/kc_fed_urls.json && echo "changed=false" >> $GITHUB_OUTPUT || echo "changed=true" >> $GITHUB_OUTPUT
 
       - name: Commit and push
         if: steps.changes.outputs.changed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/json/ docs/data/
+          git add data/json/ docs/data/ config/kc_fed_urls.json
           git commit -m "Auto-update economic data $(date -u +%Y-%m-%d)"
           # Handle conflicts when remote changed the same data files.
           # Copy fresh data aside, reset to remote HEAD, restore data, recommit.
@@ -131,10 +131,19 @@ jobs:
             git rebase --abort
             cp -r data/json/ /tmp/fresh-data/
             cp -r docs/data/ /tmp/fresh-docs/
+            cp config/kc_fed_urls.json /tmp/kc_fed_urls.json
             git reset --hard origin/master
             cp -r /tmp/fresh-data/* data/json/
             cp -r /tmp/fresh-docs/* docs/data/
-            git add data/json/ docs/data/
+            cp /tmp/kc_fed_urls.json config/kc_fed_urls.json
+            git add data/json/ docs/data/ config/kc_fed_urls.json
             git diff --cached --quiet || git commit -m "Auto-update economic data $(date -u +%Y-%m-%d)"
           fi
           git push
+
+      # Runs last so everything else still publishes; the red run is the alert.
+      - name: Fail if Kansas City Fed data is behind
+        if: env.KC_STALE == 'true'
+        run: |
+          echo "::error::Kansas City Fed data is behind its release calendar. See the 'Run scheduled update' log."
+          exit 1

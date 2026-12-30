@@ -297,6 +297,27 @@ def scrape_fred_ppi():
         return []
 
 
+# Published by KC Fed each year; add the next year's dates when they appear.
+# https://www.kansascityfed.org/surveys/manufacturing-survey/manufacturing-survey-release-dates/
+# https://www.kansascityfed.org/surveys/services-survey/services-survey-release-dates/
+KC_RELEASE_DATES = {
+    "fed_kc": {
+        2027: [
+            "2027-01-28", "2027-02-25", "2027-03-25", "2027-04-22",
+            "2027-05-21", "2027-06-24", "2027-07-22", "2027-08-26",
+            "2027-09-23", "2027-10-28", "2027-11-18", "2027-12-16",
+        ],
+    },
+    "fed_kc_svc": {
+        2027: [
+            "2027-01-29", "2027-02-26", "2027-03-26", "2027-04-23",
+            "2027-05-28", "2027-06-25", "2027-07-23", "2027-08-27",
+            "2027-09-24", "2027-10-29", "2027-11-19", "2027-12-17",
+        ],
+    },
+}
+
+
 def scrape_fed_surveys():
     """Fetch Fed regional survey release dates from FRED API + computed fallbacks."""
     print("  Fetching Fed regional survey release schedules...")
@@ -344,7 +365,8 @@ def scrape_fed_surveys():
     except Exception as e:
         print(f"    ERROR loading API keys: {e}")
 
-    # Compute dates for Richmond (4th Tuesday) and KC (last Thursday)
+    # Compute dates for Richmond (4th Tuesday) and KC (published dates where
+    # we have them, otherwise estimated as last Thursday / last Friday)
     from calendar import monthrange
     now = datetime.now()
 
@@ -368,11 +390,15 @@ def scrape_fed_surveys():
         ("fed_richmond", lambda y, m: nth_weekday(y, m, 1, 4)),       # 4th Tuesday
         ("fed_richmond_svc", lambda y, m: nth_weekday(y, m, 1, 4)),   # 4th Tuesday
         ("fed_kc", lambda y, m: last_weekday(y, m, 3)),               # Last Thursday
-        ("fed_kc_svc", lambda y, m: last_weekday(y, m, 3)),           # Last Thursday
+        ("fed_kc_svc", lambda y, m: last_weekday(y, m, 4)),           # Last Friday
     ]:
         if cal_key not in results:
             dates = []
             for year in [now.year, now.year + 1]:
+                published = KC_RELEASE_DATES.get(cal_key, {}).get(year)
+                if published:
+                    dates.extend(published)
+                    continue
                 for month in range(1, 13):
                     d = compute_fn(year, month)
                     if d:
@@ -444,7 +470,11 @@ def run():
     # Fed Regional Surveys
     fed_surveys = scrape_fed_surveys()
     for k, v in fed_surveys.items():
-        _set(k, v)
+        if k in KC_RELEASE_DATES:
+            # Don't merge: old estimated dates would survive as wrong dates
+            calendar["schedules"][k] = v
+        else:
+            _set(k, v)
 
     # Write calendar
     os.makedirs(CONFIG_DIR, exist_ok=True)
