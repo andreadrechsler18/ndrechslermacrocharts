@@ -1,0 +1,17 @@
+name: KC Fed probe (temporary)
+on:
+  push:
+    branches: [kc-fed-fix-test]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q requests
+      - run: python scripts/kc_probe.py
